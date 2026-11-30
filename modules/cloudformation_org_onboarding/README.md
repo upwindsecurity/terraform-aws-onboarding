@@ -9,8 +9,9 @@ template's default applies. Each module version deploys the CloudFormation templ
 bucket for the AWS partition; to deploy your own copies of the templates instead, set `cloudformation_template_url`,
 `account_service_roles_template_url` and `orchestrator_account_roles_template_url`.
 
-See [CloudFormation StackSets deployment](../../README.md#cloudformation-stacksets-deployment) for an example and how
-the module compares with the root module.
+See the full example, [`examples/cloudformation-org-onboarding`](../../examples/cloudformation-org-onboarding), and
+[CloudFormation StackSets deployment](../../README.md#cloudformation-stacksets-deployment) for how the module compares
+with the root module.
 
 <!-- BEGIN_TF_DOCS -->
 

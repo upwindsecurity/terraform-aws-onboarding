@@ -397,6 +397,69 @@ module "upwind_virtual_org_account_onboarding" {
 }
 ```
 
+
+### CloudFormation StackSets deployment
+The [`cloudformation_org_onboarding`](modules/cloudformation_org_onboarding) submodule onboards the organization with
+Upwind's CloudFormation template instead of creating the resources itself: Terraform creates one CloudFormation stack in
+the management account (or a delegated administrator account), and the stack's StackSets create the roles in the
+organization's accounts, including accounts that join the organization later (auto-deployment). Full example:
+[`examples/cloudformation-org-onboarding`](examples/cloudformation-org-onboarding).
+
+```hcl
+provider "aws" {
+  region = "us-east-1"
+}
+
+module "upwind_aws_org_onboarding" {
+  source = "upwindsecurity/onboarding/aws//modules/cloudformation_org_onboarding"
+  # Get versions from https://registry.terraform.io/modules/upwindsecurity/onboarding/aws/latest
+  version = "~> 5.0"
+
+  external_id                         = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
+  management_account_id               = "098765432109"
+  install_roles_in_management_account = true
+  role_name_suffix                    = "otmgax1m"
+
+  # optional. for cloudscanner installation only
+  orchestrator_account_id               = "123456789012"
+  upwind_cloudscanner_auth_client_id    = "<<cloudscanner-client-id>>"
+  upwind_cloudscanner_auth_secret_value = "<<cloudscanner-client-secret>>"
+
+  # optional. the StackSets deploy to the organization root (every account) by default
+  organizational_unit_ids = ["ou-abcd-12345678"]
+}
+
+# Output the ARN of the organization discovery role. This ARN should be
+# entered into the Upwind console to complete the onboarding process.
+output "discovery_arn" {
+  value = module.upwind_aws_org_onboarding.organization_discovery_role_arn
+}
+```
+
+Compared with the root module:
+* **Where it is applied:** once, in the management account. To deploy from a delegated administrator account, apply it
+  there and set `is_delegated_admin_account = true` (`management_account_id` is still the management account's). The
+  plan fails if it is applied in any other account.
+* **Settings:** the settings the two share have the same names and types. Each sets a parameter of the template; a
+  setting left unset (null) is not passed, so the template's default applies. These defaults match the root module's,
+  except `install_roles_in_management_account`: the template installs the roles in the management account unless it is
+  set to `false`.
+* **StackSet settings:** `organizational_unit_ids`, `target_accounts`, `target_account_filter_type`, `permission_model`,
+  `stackset_name`, `target_region`, `auto_deployment_enabled`, `retain_stacks_on_account_removal`,
+  `rollback_on_failure`, `aws_administration_role_arn` and `aws_execution_role_name` choose where and how the roles are
+  deployed.
+* **Not available:** the per-account allowlists (`upwind_feature_dspm_account_whitelist`,
+  `upwind_feature_dspm_rds_account_allowlist`, `upwind_agentless_k8s_account_whitelist`), since the StackSets apply the
+  same settings to every account; virtual organizations and the single account onboarding Lambda; `ssm_parameter_prefix`
+  and `cloudscanner_secret_name`.
+* **Template version:** each module version deploys the CloudFormation template released with it (its
+  `cloudformation_release_version` output), from Upwind's bucket for the AWS partition. To take a newer template,
+  update the module version.
+* **Your own copies of the templates:** set `cloudformation_template_url` (the combined template),
+  `account_service_roles_template_url` and `orchestrator_account_roles_template_url` (the templates it deploys to the
+  accounts). Copy all three from the same release.
+* Use one or the other for an organization: the two create roles with the same names.
+
 ## Providers
 
 | Name | Version |
@@ -499,68 +562,6 @@ module "upwind_virtual_org_account_onboarding" {
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_partition.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/partition) | data source |
 <!-- END_TF_DOCS -->
-
-## CloudFormation StackSets deployment
-The [`cloudformation_org_onboarding`](modules/cloudformation_org_onboarding) submodule onboards the organization with
-Upwind's CloudFormation template instead of creating the resources itself: Terraform creates one CloudFormation stack in
-the management account (or a delegated administrator account), and the stack's StackSets create the roles in the
-organization's accounts, including accounts that join the organization later (auto-deployment). Full example:
-[`examples/cloudformation-org-onboarding`](examples/cloudformation-org-onboarding).
-
-```hcl
-provider "aws" {
-  region = "us-east-1"
-}
-
-module "upwind_aws_org_onboarding" {
-  source = "upwindsecurity/onboarding/aws//modules/cloudformation_org_onboarding"
-  # Get versions from https://registry.terraform.io/modules/upwindsecurity/onboarding/aws/latest
-  version = "~> 5.0"
-
-  external_id                         = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
-  management_account_id               = "098765432109"
-  install_roles_in_management_account = true
-  role_name_suffix                    = "otmgax1m"
-
-  # optional. for cloudscanner installation only
-  orchestrator_account_id               = "123456789012"
-  upwind_cloudscanner_auth_client_id    = "<<cloudscanner-client-id>>"
-  upwind_cloudscanner_auth_secret_value = "<<cloudscanner-client-secret>>"
-
-  # optional. the StackSets deploy to the organization root (every account) by default
-  organizational_unit_ids = ["ou-abcd-12345678"]
-}
-
-# Output the ARN of the organization discovery role. This ARN should be
-# entered into the Upwind console to complete the onboarding process.
-output "discovery_arn" {
-  value = module.upwind_aws_org_onboarding.organization_discovery_role_arn
-}
-```
-
-Compared with the root module:
-* **Where it is applied:** once, in the management account. To deploy from a delegated administrator account, apply it
-  there and set `is_delegated_admin_account = true` (`management_account_id` is still the management account's). The
-  plan fails if it is applied in any other account.
-* **Settings:** the settings the two share have the same names and types. Each sets a parameter of the template; a
-  setting left unset (null) is not passed, so the template's default applies. These defaults match the root module's,
-  except `install_roles_in_management_account`: the template installs the roles in the management account unless it is
-  set to `false`.
-* **StackSet settings:** `organizational_unit_ids`, `target_accounts`, `target_account_filter_type`, `permission_model`,
-  `stackset_name`, `target_region`, `auto_deployment_enabled`, `retain_stacks_on_account_removal`,
-  `rollback_on_failure`, `aws_administration_role_arn` and `aws_execution_role_name` choose where and how the roles are
-  deployed.
-* **Not available:** the per-account allowlists (`upwind_feature_dspm_account_whitelist`,
-  `upwind_feature_dspm_rds_account_allowlist`, `upwind_agentless_k8s_account_whitelist`), since the StackSets apply the
-  same settings to every account; virtual organizations and the single account onboarding Lambda; `ssm_parameter_prefix`
-  and `cloudscanner_secret_name`.
-* **Template version:** each module version deploys the CloudFormation template released with it (its
-  `cloudformation_release_version` output), from Upwind's bucket for the AWS partition. To take a newer template,
-  update the module version.
-* **Your own copies of the templates:** set `cloudformation_template_url` (the combined template),
-  `account_service_roles_template_url` and `orchestrator_account_roles_template_url` (the templates it deploys to the
-  accounts). Copy all three from the same release.
-* Use one or the other for an organization: the two create roles with the same names.
 
 ## Upgrade notes
 These notes cover upgrading from 4.x to 5.0.
