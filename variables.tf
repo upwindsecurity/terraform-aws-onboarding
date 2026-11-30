@@ -1,6 +1,6 @@
 variable "upwind_dev_environment" {
   # For the majority of use cases this should be left as the default.
-  description = "Deploy for the Upwind dev environment: the trusted account and template buckets default to the dev environment's for the AWS partition being deployed to, instead of production."
+  description = "Deploy for the Upwind dev environment: the trusted account (unless upwind_trusted_account_id is set) and the templates bucket are the dev environment's for the AWS partition being deployed to, instead of production's."
   type        = bool
   default     = false
 }
@@ -13,19 +13,6 @@ variable "upwind_trusted_account_id" {
   validation {
     condition     = var.upwind_trusted_account_id == null || can(regex("^[0-9]{12}$", var.upwind_trusted_account_id))
     error_message = "The value for the Upwind trusted account id must be a 12-digit AWS account ID."
-  }
-}
-
-variable "upwind_cfn_bucket" {
-  # For the majority of use cases this should be left as the default; for the Upwind dev
-  # environment set upwind_dev_environment instead.
-  description = "Optional. The Upwind S3 bucket hosting the CloudFormation templates the account service role policies allow. Defaults to Upwind's bucket for the AWS partition (and environment, see upwind_dev_environment) being deployed to."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.upwind_cfn_bucket == null || length(var.upwind_cfn_bucket) > 0
-    error_message = "The Upwind CloudFormation bucket host must not be empty."
   }
 }
 
@@ -526,7 +513,7 @@ variable "cloudscanner_saas_customer_assume_role_permissions_boundary" {
 }
 
 variable "single_account_onboarding_role_permissions_boundary" {
-  description = "(Optional). Permissions boundary policy (ARN or policy name/path) to attach to the single account onboarding Lambda execution role."
+  description = "Optional. A pre-existing IAM permissions boundary policy to attach to the single account onboarding Lambda's execution role, which is created only when the onboarding Lambda is enabled. This constrains the maximum permissions the role can have and does not grant any permissions itself - the boundary policy must already exist in the account. You may provide either the full policy ARN (e.g. `arn:aws:iam::123456789012:policy/MyBoundary`) or just the policy name including any path but WITHOUT a leading slash (e.g. `MyBoundary` or `team/security/MyBoundary`), in which case the ARN is formed as `arn:<partition>:iam::<account-id>:policy/<value>`. Leave empty to create the role without a permissions boundary."
   type        = string
   default     = null
 
@@ -555,12 +542,12 @@ variable "upwind_cloud_organization_id" {
 }
 
 variable "upwind_serverless_bucket_prefix" {
-  description = "Bucket that stores the single account onboarding lambda only used for upwind managed orgs"
+  description = "Optional. Replaces the partition's buckets that store the single account onboarding Lambda (<prefix>-<region>); by default the partition's (and environment's) Upwind buckets."
   type        = string
-  default     = "upwind-serverless-functions"
+  default     = null
   validation {
-    condition     = length(var.upwind_serverless_bucket_prefix) > 0
-    error_message = "The Upwind Serverless bucket host must not be empty."
+    condition     = var.upwind_serverless_bucket_prefix == null || length(coalesce(var.upwind_serverless_bucket_prefix, "")) > 0
+    error_message = "The Upwind Serverless bucket prefix must not be empty."
   }
 }
 

@@ -39,7 +39,6 @@ module "account_service_role" {
   external_id                      = var.external_id
   iam_role_path                    = var.iam_role_path
   upwind_dev_environment           = var.upwind_dev_environment
-  upwind_cfn_bucket                = var.upwind_cfn_bucket
   account_service_role_name        = local.account_service_role_name
   cloudscanner_admin_role_name     = local.cloudscanner_admin_role_name
   cloudscanner_execution_role_name = local.cloudscanner_execution_role_name
@@ -542,7 +541,7 @@ resource "aws_ssm_parameter" "cloudscanner_settings" {
 # If the orchestrator account is the management account, only create the secret if the install roles
 # has been configured
 module "cloudscanner_secret" {
-  count = local.condition_create_cloudscanner_secret || local.condition_create_secret_for_single_account_onboarding ? 1 : 0
+  count = local.condition_create_cloudscanner_secret ? 1 : 0
 
   source = "./modules/cloudscanner_auth_secret"
 
@@ -580,14 +579,17 @@ module "single_account_onboarding" {
 
   cloud_organization_id           = var.upwind_cloud_organization_id
   upwind_serverless_bucket_prefix = var.upwind_serverless_bucket_prefix
+  upwind_dev_environment          = var.upwind_dev_environment
   deployment_region               = var.deployment_region
   role_name_suffix                = var.role_name_suffix != null ? var.role_name_suffix : ""
   iam_role_path                   = var.iam_role_path
   permissions_boundary            = var.single_account_onboarding_role_permissions_boundary
   custom_tags                     = var.custom_tags
-  # try() turns coalesce's "no non-null arguments" error into null, so the
-  # validate_virtual_organization preconditions report the missing credentials instead.
-  upwind_client_credentials_secret_arn = try(coalesce(one(module.cloudscanner_secret[*].secret.arn), var.upwind_cloudscanner_auth_secret_arn), null)
+  credentials_secret_name_prefix  = var.credentials_secret_name_prefix
+  # the Lambda's own secret (snake_case keys), unless an existing secret is given
+  upwind_client_credentials_secret_arn = var.upwind_cloudscanner_auth_secret_arn
+  upwind_client_id                     = var.upwind_cloudscanner_auth_client_id
+  upwind_client_secret                 = var.upwind_cloudscanner_auth_secret_value
 
   # Run the virtual organization preconditions before any resource in this module is planned.
   depends_on = [null_resource.validate_virtual_organization]

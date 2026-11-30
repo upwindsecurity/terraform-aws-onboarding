@@ -132,8 +132,4 @@ locals {
     local.condition_cloudscanner_use_inline
   )
 
-  condition_create_secret_for_single_account_onboarding = (
-    local.condition_cloudscanner_use_inline &&
-    local.condition_create_single_account_onboarding_lambda
-  )
 }

@@ -35,12 +35,13 @@ module "upwind_virtual_org_account_onboarding" {
   # The role name suffix is a random set of characters that will be appended to each resource id to ensure uniqueness.
   role_name_suffix = "abcd1234"
 
-  # The client credentials used by the onboarding Lambda (and CloudScanner). Provide them either as values, in which
-  # case a Secrets Manager secret is created in each account...
+  # The Upwind client credentials. Provide them either as values: the onboarding Lambda gets its own secret
+  # (<prefix>/account-onboarding-credentials-<suffix>), and the orchestrator account also the CloudScanner secret...
   upwind_cloudscanner_auth_client_id    = "<<client-id>>"
   upwind_cloudscanner_auth_secret_value = "<<client-secret>>"
 
-  # ...or as the ARN of an existing secret containing {"clientId": "...", "clientSecret": "..."}.
+  # ...or as the ARN of an existing secret, used for both, containing {"clientId": "...", "clientSecret": "..."}
+  # (the onboarding Lambda also accepts client_id / client_secret).
   # upwind_cloudscanner_auth_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:upwind-credentials"
 
   # Optionally attach a permissions boundary (ARN or policy name/path) to the onboarding Lambda's execution role.

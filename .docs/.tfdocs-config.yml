@@ -233,6 +233,15 @@ content: |-
   ```hcl
   {{ include ".docs/example4.tff" }}
   ```
+
+  ### Virtual organization (single account onboarding)
+  Accounts grouped by Upwind rather than an AWS Organization onboard themselves: apply the module to each account with
+  `is_virtual_organization = true`. There is no Organization Discovery role; each account gets the Account Service role
+  and a Lambda, run once on create, that registers it with Upwind
+  (full example: [`examples/aws-virtual-org-onboarding`](examples/aws-virtual-org-onboarding)).
+  ```hcl
+  {{ include ".docs/example6.tff" }}
+  ```
   {{ .Header }}
   {{ .Providers }}
   {{ .Outputs }}
