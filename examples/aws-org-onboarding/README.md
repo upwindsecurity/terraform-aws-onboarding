@@ -63,7 +63,7 @@ module "upwind_org_account_onboarding" {
 }
 
 output "discovery_arn" {
-  value = module.upwind_aws_org_onboarding.organization_discovery_role_arn
+  value = module.upwind_org_account_onboarding.organization_discovery_role_arn
 }
 ```
 

@@ -366,6 +366,100 @@ output "discovery_arn" {
 }
 ```
 
+### Virtual organization (single account onboarding)
+Accounts grouped by Upwind rather than an AWS Organization onboard themselves: apply the module to each account with
+`is_virtual_organization = true`. There is no Organization Discovery role; each account gets the Account Service role
+and a Lambda, run once on create, that registers it with Upwind
+(full example: [`examples/aws-virtual-org-onboarding`](examples/aws-virtual-org-onboarding)).
+```hcl
+provider "aws" {
+  region = "us-east-1"
+}
+
+module "upwind_virtual_org_account_onboarding" {
+  source  = "upwindsecurity/onboarding/aws"
+  version = "~> 5.0"
+
+  is_virtual_organization      = true
+  upwind_cloud_organization_id = "<<upwind-cloud-organization-id>>"
+  deployment_region            = "us"
+
+  external_id           = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
+  management_account_id = "098765432109"
+  role_name_suffix      = "abcd1234"
+
+  # optional. for cloudscanner installation only
+  orchestrator_account_id = "123456789012"
+
+  # the credentials the onboarding Lambda registers the account with (or upwind_cloudscanner_auth_secret_arn)
+  upwind_cloudscanner_auth_client_id    = "<<client-id>>"
+  upwind_cloudscanner_auth_secret_value = "<<client-secret>>"
+}
+```
+
+
+### CloudFormation StackSets deployment
+The [`cloudformation_org_onboarding`](modules/cloudformation_org_onboarding) submodule onboards the organization with
+Upwind's CloudFormation template instead of creating the resources itself: Terraform creates one CloudFormation stack in
+the management account (or a delegated administrator account), and the stack's StackSets create the roles in the
+organization's accounts, including accounts that join the organization later (auto-deployment). Full example:
+[`examples/cloudformation-org-onboarding`](examples/cloudformation-org-onboarding).
+
+```hcl
+provider "aws" {
+  region = "us-east-1"
+}
+
+module "upwind_aws_org_onboarding" {
+  source = "upwindsecurity/onboarding/aws//modules/cloudformation_org_onboarding"
+  # Get versions from https://registry.terraform.io/modules/upwindsecurity/onboarding/aws/latest
+  version = "~> 5.0"
+
+  external_id                         = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
+  management_account_id               = "098765432109"
+  install_roles_in_management_account = true
+  role_name_suffix                    = "otmgax1m"
+
+  # optional. for cloudscanner installation only
+  orchestrator_account_id               = "123456789012"
+  upwind_cloudscanner_auth_client_id    = "<<cloudscanner-client-id>>"
+  upwind_cloudscanner_auth_secret_value = "<<cloudscanner-client-secret>>"
+
+  # optional. the StackSets deploy to the organization root (every account) by default
+  organizational_unit_ids = ["ou-abcd-12345678"]
+}
+
+# Output the ARN of the organization discovery role. This ARN should be
+# entered into the Upwind console to complete the onboarding process.
+output "discovery_arn" {
+  value = module.upwind_aws_org_onboarding.organization_discovery_role_arn
+}
+```
+
+Compared with the root module:
+* **Where it is applied:** once, in the management account. To deploy from a delegated administrator account, apply it
+  there and set `is_delegated_admin_account = true` (`management_account_id` is still the management account's). The
+  plan fails if it is applied in any other account.
+* **Settings:** the settings the two share have the same names and types. Each sets a parameter of the template; a
+  setting left unset (null) is not passed, so the template's default applies. These defaults match the root module's,
+  except `install_roles_in_management_account`: the template installs the roles in the management account unless it is
+  set to `false`.
+* **StackSet settings:** `organizational_unit_ids`, `target_accounts`, `target_account_filter_type`, `permission_model`,
+  `stackset_name`, `target_region`, `auto_deployment_enabled`, `retain_stacks_on_account_removal`,
+  `rollback_on_failure`, `aws_administration_role_arn` and `aws_execution_role_name` choose where and how the roles are
+  deployed.
+* **Not available:** the per-account allowlists (`upwind_feature_dspm_account_whitelist`,
+  `upwind_feature_dspm_rds_account_allowlist`, `upwind_agentless_k8s_account_whitelist`), since the StackSets apply the
+  same settings to every account; virtual organizations and the single account onboarding Lambda; `ssm_parameter_prefix`
+  and `cloudscanner_secret_name`.
+* **Template version:** each module version deploys the CloudFormation template released with it (its
+  `cloudformation_release_version` output), from Upwind's bucket for the AWS partition. To take a newer template,
+  update the module version.
+* **Your own copies of the templates:** set `cloudformation_template_url` (the combined template),
+  `account_service_roles_template_url` and `orchestrator_account_roles_template_url` (the templates it deploys to the
+  accounts). Copy all three from the same release.
+* Use one or the other for an organization: the two create roles with the same names.
+
 ## Providers
 
 | Name | Version |
@@ -430,26 +524,25 @@ output "discovery_arn" {
 | <a name="input_organization_role_permissions_boundary"></a> [organization\_role\_permissions\_boundary](#input\_organization\_role\_permissions\_boundary) | Optional. A pre-existing IAM permissions boundary policy to attach to the Organization (discovery) role, which is created in the management account. This constrains the maximum permissions the role can have and does not grant any permissions itself - the boundary policy must already exist in that account and must allow the AWS Organizations and CloudFormation permissions the role needs. You may provide either the full policy ARN (e.g. `arn:aws:iam::123456789012:policy/MyBoundary`) or just the policy name including any path but WITHOUT a leading slash (e.g. `MyBoundary` or `team/security/MyBoundary`), in which case the ARN is formed as `arn:<partition>:iam::<this-account-id>:policy/<value>`. Leave unset to create the role without a permissions boundary. | `string` | `null` | no |
 | <a name="input_outpost_only_account_ids"></a> [outpost\_only\_account\_ids](#input\_outpost\_only\_account\_ids) | A list of 12-digit account IDs that must not be scanned using CloudScanner SaaS, because they use an Outpost (customer-hosted) CloudScanner deployment. Only relevant when CloudScanner SaaS is enabled: in these accounts the CloudScanner SaaS Customer Assume role is explicitly denied from assuming the CloudScanner Execution role. The list is also recorded in the onboarding settings. It applies to individual accounts only, not to OUs. Leave empty if no accounts are Outpost-only. | `list(string)` | `[]` | no |
 | <a name="input_role_name_suffix"></a> [role\_name\_suffix](#input\_role\_name\_suffix) | A suffix that will be appended to the role names to ensure they are unique. | `string` | `null` | no |
-| <a name="input_single_account_onboarding_role_permissions_boundary"></a> [single\_account\_onboarding\_role\_permissions\_boundary](#input\_single\_account\_onboarding\_role\_permissions\_boundary) | (Optional). Permissions boundary policy (ARN or policy name/path) to attach to the single account onboarding Lambda execution role. | `string` | `null` | no |
+| <a name="input_single_account_onboarding_role_permissions_boundary"></a> [single\_account\_onboarding\_role\_permissions\_boundary](#input\_single\_account\_onboarding\_role\_permissions\_boundary) | Optional. A pre-existing IAM permissions boundary policy to attach to the single account onboarding Lambda's execution role, which is created only when the onboarding Lambda is enabled. This constrains the maximum permissions the role can have and does not grant any permissions itself - the boundary policy must already exist in the account. You may provide either the full policy ARN (e.g. `arn:aws:iam::123456789012:policy/MyBoundary`) or just the policy name including any path but WITHOUT a leading slash (e.g. `MyBoundary` or `team/security/MyBoundary`), in which case the ARN is formed as `arn:<partition>:iam::<account-id>:policy/<value>`. Leave empty to create the role without a permissions boundary. | `string` | `null` | no |
 | <a name="input_ssm_parameter_prefix"></a> [ssm\_parameter\_prefix](#input\_ssm\_parameter\_prefix) | The SSM Parameter Store path prefix under which the onboarding settings are stored in the orchestrator accounts. This should not normally be changed. | `string` | `"/upwind/onboarding/configuration"` | no |
 | <a name="input_upwind_agentless_k8s_access_entries_enabled"></a> [upwind\_agentless\_k8s\_access\_entries\_enabled](#input\_upwind\_agentless\_k8s\_access\_entries\_enabled) | Enable the creation of the policy for agentless Kubernetes resource fetching using EKS access entries as the authentication method. | `bool` | `false` | no |
 | <a name="input_upwind_agentless_k8s_account_whitelist"></a> [upwind\_agentless\_k8s\_account\_whitelist](#input\_upwind\_agentless\_k8s\_account\_whitelist) | (Optional). If set, this will limit the accounts in which the agentless Kubernetes access entry and SSM permissions are created. | `list(string)` | `[]` | no |
 | <a name="input_upwind_agentless_k8s_eks_admin_view_policy_enabled"></a> [upwind\_agentless\_k8s\_eks\_admin\_view\_policy\_enabled](#input\_upwind\_agentless\_k8s\_eks\_admin\_view\_policy\_enabled) | Allow the role to associate AmazonEKSAdminViewPolicy (in addition to AmazonEKSViewPolicy) on Upwind-created EKS access entries. Only takes effect when agentless Kubernetes resource fetching using access entries is turned on. | `bool` | `true` | no |
 | <a name="input_upwind_agentless_k8s_ssm_enabled"></a> [upwind\_agentless\_k8s\_ssm\_enabled](#input\_upwind\_agentless\_k8s\_ssm\_enabled) | Enable the creation of the policy for agentless Kubernetes resource fetching from private EKS clusters via SSM tunnels. | `bool` | `false` | no |
-| <a name="input_upwind_cfn_bucket"></a> [upwind\_cfn\_bucket](#input\_upwind\_cfn\_bucket) | Optional. The Upwind S3 bucket hosting the CloudFormation templates the account service role policies allow. Defaults to Upwind's bucket for the AWS partition (and environment, see upwind\_dev\_environment) being deployed to. | `string` | `null` | no |
 | <a name="input_upwind_cloud_organization_id"></a> [upwind\_cloud\_organization\_id](#input\_upwind\_cloud\_organization\_id) | The Cloud Organization ID generated by Upwind (not an AWS organization ID). Required when is\_virtual\_organization = true. | `string` | `null` | no |
 | <a name="input_upwind_cloudscanner_auth_client_id"></a> [upwind\_cloudscanner\_auth\_client\_id](#input\_upwind\_cloudscanner\_auth\_client\_id) | The CloudScanner client ID for Upwind Security authentication. | `string` | `null` | no |
 | <a name="input_upwind_cloudscanner_auth_secret_arn"></a> [upwind\_cloudscanner\_auth\_secret\_arn](#input\_upwind\_cloudscanner\_auth\_secret\_arn) | An ARN for an existing CloudScanner secret can be specified as an alternative to the client ID and client secret on Outpost deployments. If provided, it will be used instead of creating a secret. This needs to be accessible to the CloudScanners which shall be installed in the orchestrator account. For SaaS deployments, this field should remain empty. | `string` | `null` | no |
 | <a name="input_upwind_cloudscanner_auth_secret_value"></a> [upwind\_cloudscanner\_auth\_secret\_value](#input\_upwind\_cloudscanner\_auth\_secret\_value) | The CloudScanner client secret for Upwind Security authentication. | `string` | `null` | no |
 | <a name="input_upwind_cloudscanner_management_enabled"></a> [upwind\_cloudscanner\_management\_enabled](#input\_upwind\_cloudscanner\_management\_enabled) | Enable the permissions necessary to support automated CloudScanner deployment and management. If disabled the CloudScanner stacks will need to be installed manually. | `bool` | `true` | no |
-| <a name="input_upwind_dev_environment"></a> [upwind\_dev\_environment](#input\_upwind\_dev\_environment) | Deploy for the Upwind dev environment: the trusted account and template buckets default to the dev environment's for the AWS partition being deployed to, instead of production. | `bool` | `false` | no |
+| <a name="input_upwind_dev_environment"></a> [upwind\_dev\_environment](#input\_upwind\_dev\_environment) | Deploy for the Upwind dev environment: the trusted account (unless upwind\_trusted\_account\_id is set) and the templates bucket are the dev environment's for the AWS partition being deployed to, instead of production's. | `bool` | `false` | no |
 | <a name="input_upwind_enable_self_managed_kms_key"></a> [upwind\_enable\_self\_managed\_kms\_key](#input\_upwind\_enable\_self\_managed\_kms\_key) | Specify whether to use your own KMS customer managed key (CMK) or an Upwind managed KMS key. | `bool` | `false` | no |
 | <a name="input_upwind_feature_dspm_account_whitelist"></a> [upwind\_feature\_dspm\_account\_whitelist](#input\_upwind\_feature\_dspm\_account\_whitelist) | (Optional). If set, and given upwind\_feature\_dspm\_enabled is true, this will limit the accounts that we create the DSPM S3 permissions in | `list(string)` | `[]` | no |
 | <a name="input_upwind_feature_dspm_enabled"></a> [upwind\_feature\_dspm\_enabled](#input\_upwind\_feature\_dspm\_enabled) | Enable the creation of roles to enable DSPM scanning. This includes permissions to access the contents of S3 buckets. | `bool` | `true` | no |
 | <a name="input_upwind_feature_dspm_rds_account_allowlist"></a> [upwind\_feature\_dspm\_rds\_account\_allowlist](#input\_upwind\_feature\_dspm\_rds\_account\_allowlist) | (Optional). If set, and given upwind\_feature\_dspm\_rds\_enabled is true, this limits the accounts that we create the DSPM RDS permissions in. | `list(string)` | `[]` | no |
 | <a name="input_upwind_feature_dspm_rds_enabled"></a> [upwind\_feature\_dspm\_rds\_enabled](#input\_upwind\_feature\_dspm\_rds\_enabled) | Enable DSPM scanning of RDS databases. This includes the permissions required to snapshot and restore RDS databases so their contents can be scanned. | `bool` | `false` | no |
 | <a name="input_upwind_include_ec2_network_management_permissions"></a> [upwind\_include\_ec2\_network\_management\_permissions](#input\_upwind\_include\_ec2\_network\_management\_permissions) | Include the permissions necessary to create and manage EC2 network resources. If providing custom networking configuration from the start, this can be omitted. Note: CloudScanners will not be installed until the necessary network configuration has been provided. | `bool` | `true` | no |
-| <a name="input_upwind_serverless_bucket_prefix"></a> [upwind\_serverless\_bucket\_prefix](#input\_upwind\_serverless\_bucket\_prefix) | Bucket that stores the single account onboarding lambda only used for upwind managed orgs | `string` | `"upwind-serverless-functions"` | no |
+| <a name="input_upwind_serverless_bucket_prefix"></a> [upwind\_serverless\_bucket\_prefix](#input\_upwind\_serverless\_bucket\_prefix) | Optional. Replaces the partition's buckets that store the single account onboarding Lambda (<prefix>-<region>); by default the partition's (and environment's) Upwind buckets. | `string` | `null` | no |
 | <a name="input_upwind_single_account_onboarding_lambda_enabled"></a> [upwind\_single\_account\_onboarding\_lambda\_enabled](#input\_upwind\_single\_account\_onboarding\_lambda\_enabled) | Whether to create the single account onboarding Lambda (and its supporting IAM role, secret and log group). Only applies when is\_virtual\_organization = true. | `bool` | `true` | no |
 | <a name="input_upwind_trusted_account_id"></a> [upwind\_trusted\_account\_id](#input\_upwind\_trusted\_account\_id) | The account id to be configured as the trusted principal: the account Upwind will assume the roles from. Defaults to Upwind's account for the AWS partition (and environment, see upwind\_dev\_environment) being deployed to. | `string` | `null` | no |
 ## Resources
@@ -598,10 +691,12 @@ partition of the AWS provider, and the KMS `kms:ViaService` and `aws:CalledVia` 
 suffix. In China, CloudScanner workers download their artifacts with signed requests, so the CloudScanner admin role
 also gets `s3:GetObject` on the Upwind distribution buckets there.
 
-`upwind_trusted_account_id` and `upwind_cfn_bucket` now default to `null`, meaning Upwind's account and templates
-bucket for the partition. In the commercial partition this is the same as the previous defaults (`340457201789`,
-`get.upwind.io`). Leave them unset unless Upwind asks you to set them.
+`upwind_trusted_account_id` now defaults to `null`, meaning Upwind's account for the partition. In the commercial
+partition this is the same as the previous default (`340457201789`). Leave it unset unless Upwind asks you to set it.
+
+`upwind_cfn_bucket` has been removed: the templates bucket is always Upwind's bucket for the partition. Remove it from
+your configuration.
 
 The new `upwind_dev_environment` input (default `false`) points the module at the Upwind dev environment: it selects
 the dev environment's trusted account and templates bucket for the partition in one setting, in place of setting
-`upwind_trusted_account_id` and `upwind_cfn_bucket`. Those two still override it when set.
+`upwind_trusted_account_id` and `upwind_cfn_bucket`. `upwind_trusted_account_id` still overrides it when set.

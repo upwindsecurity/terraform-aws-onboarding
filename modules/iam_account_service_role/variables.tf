@@ -24,12 +24,6 @@ variable "upwind_dev_environment" {
   default     = false
 }
 
-variable "upwind_cfn_bucket" {
-  description = "Optional. The Upwind S3 bucket hosting the CloudFormation templates this role's policies allow, replacing the partition's."
-  type        = string
-  default     = null
-}
-
 variable "account_service_role_name" {
   description = "The name to be used for the Account Service role."
   type        = string

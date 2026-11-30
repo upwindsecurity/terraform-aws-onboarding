@@ -434,7 +434,7 @@ resource "aws_iam_policy" "account_service_cloudformation_access_policy" {
           "arn:${data.aws_partition.current.partition}:cloudformation:*:${data.aws_caller_identity.current.account_id}:stack/Upwind*"
         ]
         Condition = {
-          StringLike = { "cloudformation:TemplateUrl" = local.template_urls }
+          StringLike = { "cloudformation:TemplateUrl" = local.partition.template_urls }
         }
       },
       {
@@ -460,7 +460,7 @@ resource "aws_iam_policy" "account_service_cloudformation_access_policy" {
         Action = ["s3:GetObject"]
         Resource = [
           # S3 objects are limited to buckets and cannot include accounts ids.
-          "arn:${data.aws_partition.current.partition}:s3:::${local.templates_path}/*"
+          "arn:${data.aws_partition.current.partition}:s3:::${local.partition.templates_path}/*"
         ]
         Condition = {
           StringEquals = {
