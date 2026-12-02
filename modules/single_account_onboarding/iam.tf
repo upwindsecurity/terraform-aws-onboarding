@@ -25,12 +25,6 @@ data "aws_iam_policy_document" "execution_permissions" {
     effect    = "Allow"
   }
   statement {
-    sid       = "DeleteSelf"
-    actions   = ["lambda:DeleteFunction"]
-    resources = [local.function_arn]
-    effect    = "Allow"
-  }
-  statement {
     sid       = "GetCallerIdentity"
     actions   = ["sts:GetCallerIdentity"]
     resources = ["*"]
