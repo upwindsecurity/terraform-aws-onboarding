@@ -4,7 +4,7 @@ data "aws_caller_identity" "current" {}
 
 locals {
   # The upwind_version is stamped by scripts/inject-version.sh as part of the release process.
-  upwind_version = "TF-4.12.0"
+  upwind_version = "TF-5.0.0"
 
   # Upwind's endpoints per SaaS deployment region; deployment_region selects one (us, eu, ap, au, dev).
   upwind_region_endpoints = {

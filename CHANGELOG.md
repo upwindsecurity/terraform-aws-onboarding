@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [5.0.0](https://github.com/upwindsecurity/terraform-aws-onboarding/compare/v4.12.0...v5.0.0) (2026-12-07)
+
+### ⚠ BREAKING CHANGES
+
+* **UP-16733:** the AWS provider requirement is now >= 6.0.0 (was >= 5.32.0),
+and the upwind_cfn_bucket variable is removed; use upwind_dev_environment
+for the Upwind dev environment.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+* **UP-16733:** generate the module from the Upwind CloudFormation templates ([cab5baf](https://github.com/upwindsecurity/terraform-aws-onboarding/commit/cab5baf0a4edcddccd869869ade309d45bc5904a))
+* **UP-17344:** remove self deleting permission from single account onboarding lambda ([#76](https://github.com/upwindsecurity/terraform-aws-onboarding/issues/76)) ([28fc76e](https://github.com/upwindsecurity/terraform-aws-onboarding/commit/28fc76e77c6f1d8b0e903e11fc044a0827c07965))
+
 ## [4.12.0](https://github.com/upwindsecurity/terraform-aws-onboarding/compare/v4.11.0...v4.12.0) (2026-11-23)
 
 ### Features

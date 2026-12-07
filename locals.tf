@@ -1,6 +1,6 @@
 locals {
   # The upwind_version is stamped by scripts/inject-version.sh as part of the release process (the registry version).
-  upwind_version = "TF-3.0.1"
+  upwind_version = "TF-5.0.0"
 
   # The upwind_trust_arn is included in the trusted identity of roles which can be assumed by the Upwind SaaS.
   # Upwind's account for the partition being deployed to, unless upwind_trusted_account_id overrides it.
