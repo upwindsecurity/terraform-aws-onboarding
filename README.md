@@ -23,6 +23,9 @@ Notionally the onboarding process takes 3 account types into consideration.
   to discover additional details about the AWS organization - eg the accounts.
 * Orchestrator Account: The orchestrator account is regarded as a special account and is the account in which
   Upwind will orchestrate its scanning activities - creating the CloudScanner resources as necessary.
+  Additional orchestrator accounts (`additional_orchestrator_account_ids`) can be added alongside the default one
+  (`orchestrator_account_id`, which is then required); each gets the orchestrator resources. See
+  [Additional Orchestrator Accounts](#additional-orchestrator-accounts).
 * Other accounts: The remaining accounts should be connected as these are accounts which are assumed to need protection
   whether through auditing or scanning.
 ## Roles and IAM Policies
@@ -49,7 +52,9 @@ Any role that can be assumed from Upwind includes a trusted entity similar to th
     ]
 }
 ```
-The external-id will be provided by Upwind as part of the onboarding processes.
+The external-id will be provided by Upwind as part of the onboarding processes. The trusted account is Upwind's
+account for the AWS partition the module is applied in (the commercial one is shown); `upwind_trusted_account_id`
+overrides it.
 ### Organization Discovery role
 The Organization discovery role is a read only role which can be assumed and is used to discover the accounts within
 the AWS organization. It is assumed by Upwind to discover the accounts and account structure within the AWS organization.
@@ -86,9 +91,84 @@ The role is defined in the [iam_cloudscanner_execution_role](https://github.com/
 > The CloudScanner Execution role should be installed in all accounts which are to be scanned.
 
 ### CloudScanner Customer Assume role (SaaS mode)
-When the module is run in SaaS mode (`is_saas = true`), the CloudScanner admin role and the credentials secret are not created. Instead a customer assume role is created in the
-orchestrator account, which the Upwind SaaS account (`cloudscanner_saas_trusted_account_id`) can assume to perform scanning operations.
+When the module is run in SaaS mode (`is_saas = true`), the CloudScanner admin role and the credentials secret are not created in the default
+orchestrator account (`orchestrator_account_id`). Instead a customer assume role is created there, which the Upwind SaaS account
+(`cloudscanner_saas_trusted_account_id`) can assume to perform scanning operations. Additional orchestrator accounts still get the
+CloudScanner admin role and credentials secret.
 The role is defined in the [iam_cloudscanner_saas_customer_assume_role](https://github.com/upwindsecurity/terraform-aws-onboarding/tree/main/modules/iam_cloudscanner_saas_customer_assume_role) submodule.
+
+### Additional Orchestrator Accounts
+CloudScanners can be orchestrated from more than one account. `orchestrator_account_id` is the default orchestrator
+account and `additional_orchestrator_account_ids` lists further orchestrator accounts; the additional accounts
+augment the default one, so `orchestrator_account_id` must be set whenever additional accounts are given.
+* Each orchestrator account, default and additional, gets the orchestrator resources: the CloudScanner admin role
+  and its instance profile, the CloudScanner credentials secret, the elevated Account Service role permissions used
+  to install and manage CloudScanners, and the [onboarding settings](#onboarding-settings-ssm-parameter).
+* In every account, the CloudScanner Execution role trusts the CloudScanner admin role of each orchestrator
+  account, so any orchestrator account can scan any account.
+* In SaaS mode the default orchestrator account gets the CloudScanner Customer Assume role instead of the admin role
+  and credentials secret; the additional orchestrator accounts still get both.
+* The Organization Discovery role records the orchestrator accounts in its `upwind:aws:OrchestratorAccountId` tag
+  (the default account first, colon separated), which is how Upwind finds them.
+
+Pass the same `orchestrator_account_id` and `additional_orchestrator_account_ids` to every account: the module works
+out what to create in each account by comparing these with the account it is applied in.
+
+### Onboarding Settings (SSM Parameter)
+Each orchestrator account, default and additional, stores its onboarding configuration in an SSM parameter, a JSON
+document named `<ssm_parameter_prefix>/settings1` (`<ssm_parameter_prefix>/<role_name_suffix>/settings1` with a role
+name suffix; the prefix defaults to `/upwind/onboarding/configuration`). It records how the account was onboarded:
+
+| Field | Value |
+|---|---|
+| `version` | The format version of the document (currently `1`). |
+| `releaseVersion` | The module release that wrote it. |
+| `secretARN` | The CloudScanner credentials secret: the one the module created, or `upwind_cloudscanner_auth_secret_arn`. Empty when the account has no secret (a SaaS default orchestrator account). |
+| `executionRoleName` | The CloudScanner Execution role name, with its IAM path and any role name suffix. |
+| `instanceProfile` | The ARN of the CloudScanner admin role's instance profile. Empty without the admin role. |
+| `adminRoleId` | The unique ID of the CloudScanner admin role. Empty without the admin role. |
+| `adminRoleName` | The CloudScanner admin role name, with its IAM path and any role name suffix. Empty without the admin role. |
+| `additionalOrchestratorAccountIds` | `additional_orchestrator_account_ids` (the same list in every orchestrator account). |
+| `outpostOnlyAccountIds` | `outpost_only_account_ids`. |
+| `features.dspm` / `features.dspmRds` | Whether DSPM / DSPM RDS are enabled (following the DSPM account allowlists). |
+| `features.csAutomation` | Whether the CloudScanner management permissions are granted in this account (`upwind_cloudscanner_management_enabled`, orchestrator resources present). |
+| `features.csNetwork` | Whether the EC2 network management permissions are also granted (`upwind_include_ec2_network_management_permissions`). |
+| `features.byok` | Whether a self-managed KMS key is used (`upwind_enable_self_managed_kms_key`). |
+
+For example, in the default orchestrator account of [the additional orchestrator example](#examples) (DSPM on by
+default; formatted here, stored as a single line):
+```json
+{
+  "version": 1,
+  "releaseVersion": "TF-5.0.0",
+  "secretARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:/upwind/cloudscanner-credentials-otmgax1m-AbCdEf",
+  "executionRoleName": "/UpwindCloudScannerExecutionRole-otmgax1m",
+  "instanceProfile": "arn:aws:iam::123456789012:instance-profile/UpwindCloudScannerAdministrationRoleProfile-otmgax1m",
+  "adminRoleId": "AROAEXAMPLEADMINROLEID",
+  "adminRoleName": "/UpwindCloudScannerAdministrationRole-otmgax1m",
+  "additionalOrchestratorAccountIds": ["234567890123", "345678901234"],
+  "outpostOnlyAccountIds": [],
+  "features": {"dspm": true, "dspmRds": false, "csAutomation": true, "csNetwork": true, "byok": false}
+}
+```
+The parameter in each additional orchestrator account has the same shape, with that account's own secret, admin
+role and instance profile.
+
+Upwind uses it to discover the orchestrator accounts' configuration. The Organization Discovery role's
+`upwind:aws:SSMParameterPrefix` tag holds the parameter path as an ARN (partition, region and the default
+orchestrator account), and its `upwind:aws:OrchestratorAccountId` tag lists the orchestrator accounts. Upwind then
+assumes the Account Service role in each orchestrator account, whose `UpwindOnboardingConfigurationReadPolicy` allows
+it to read the parameter, and reads that account's settings. For a virtual organization the Account Service role
+carries these tags instead.
+
+> [!IMPORTANT]
+> Apply the module with the same AWS region in every account. The parameter is created in the region the module is
+> applied in, and Upwind looks for it in each orchestrator account in the region recorded in the
+> `upwind:aws:SSMParameterPrefix` tag (the region the Organization Discovery role was created from).
+
+> [!TIP]
+> Do not edit or delete the parameter, and leave `ssm_parameter_prefix` at its default unless Upwind advises otherwise:
+> the module rewrites the parameter on each apply, and Upwind relies on finding it at the recorded path.
 
 ### Organization Discovery Role Registration
 Once the Organization Discovery role has been created in the management account, its ARN (available via the `organization_discovery_role_arn` output) must be registered with Upwind.
@@ -136,15 +216,54 @@ provider "aws" {
 }
 
 module "upwind_aws_org_onboarding" {
-  source = "https://get.upwind.io/terraform/modules/aws-org-onboarding/aws-org-onboarding-X.Y.Z.tar.gz"
+  source = "upwindsecurity/onboarding/aws"
+  # Get versions from https://registry.terraform.io/modules/upwindsecurity/onboarding/aws/latest
+  # The root-module source exists from 4.0.0 onwards; earlier versions used
+  # the //modules/aws-org-onboarding (3.x) or //modules/main/aws-org-onboarding
+  # (2.x) submodule paths.
+  version = "~> 5.0"
 
-  external_id = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
-
-  orchestrator_account_id             = "123456789012"
+  external_id                         = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
   management_account_id               = "098765432109"
   install_roles_in_management_account = true
+  role_name_suffix                    = "otmgax1m"
 
-  role_name_suffix = "otmgax1m"
+  # optional. for cloudscanner installation only
+  orchestrator_account_id               = "123456789012"
+  upwind_cloudscanner_auth_client_id    = "<<cloudscanner-client-id>>"
+  upwind_cloudscanner_auth_secret_value = "<<cloudscanner-client-secret>>"
+}
+
+# Output the ARN of the organization discovery role. This ARN should be
+# entered into the Upwind console to complete the onboarding process.
+output "discovery_arn" {
+  value = module.upwind_aws_org_onboarding.organization_discovery_role_arn
+}
+```
+
+The following example adds two additional orchestrator accounts alongside the default one. The same values are
+passed to every account (see [Additional Orchestrator Accounts](#additional-orchestrator-accounts)):
+```hcl
+provider "aws" {
+  # Use the same region in every account: Upwind reads the onboarding settings from this region in each
+  # orchestrator account.
+  region = "us-east-1"
+}
+
+module "upwind_aws_org_onboarding" {
+  source = "upwindsecurity/onboarding/aws"
+  # Get versions from https://registry.terraform.io/modules/upwindsecurity/onboarding/aws/latest
+  version = "~> 5.0"
+
+  external_id                         = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
+  management_account_id               = "098765432109"
+  install_roles_in_management_account = true
+  role_name_suffix                    = "otmgax1m"
+
+  # The default orchestrator account, and two additional orchestrator accounts. Pass the same values in
+  # every account: each account works out its own role from them.
+  orchestrator_account_id             = "123456789012"
+  additional_orchestrator_account_ids = ["234567890123", "345678901234"]
 
   upwind_cloudscanner_auth_client_id    = "<<cloudscanner-client-id>>"
   upwind_cloudscanner_auth_secret_value = "<<cloudscanner-client-secret>>"
@@ -166,7 +285,12 @@ provider "aws" {
 }
 
 module "upwind_aws_org_onboarding" {
-  source = "https://get.upwind.io/terraform/modules/aws-org-onboarding/aws-org-onboarding-X.Y.Z.tar.gz"
+  source = "upwindsecurity/onboarding/aws"
+  # Get versions from https://registry.terraform.io/modules/upwindsecurity/onboarding/aws/latest
+  # The root-module source exists from 4.0.0 onwards; earlier versions used
+  # the //modules/aws-org-onboarding (3.x) or //modules/main/aws-org-onboarding
+  # (2.x) submodule paths.
+  version = "~> 5.0"
 
   external_id = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
 
@@ -208,7 +332,12 @@ provider "aws" {
 }
 
 module "upwind_aws_org_onboarding" {
-  source = "https://get.upwind.io/terraform/modules/aws-org-onboarding/aws-org-onboarding-X.Y.Z.tar.gz"
+  source = "upwindsecurity/onboarding/aws"
+  # Get versions from https://registry.terraform.io/modules/upwindsecurity/onboarding/aws/latest
+  # The root-module source exists from 4.0.0 onwards; earlier versions used
+  # the //modules/aws-org-onboarding (3.x) or //modules/main/aws-org-onboarding
+  # (2.x) submodule paths.
+  version = "~> 5.0"
 
   external_id = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
 
@@ -236,6 +365,100 @@ output "discovery_arn" {
   value = module.upwind_aws_org_onboarding.organization_discovery_role_arn
 }
 ```
+
+### Virtual organization (single account onboarding)
+Accounts grouped by Upwind rather than an AWS Organization onboard themselves: apply the module to each account with
+`is_virtual_organization = true`. There is no Organization Discovery role; each account gets the Account Service role
+and a Lambda, run once on create, that registers it with Upwind
+(full example: [`examples/aws-virtual-org-onboarding`](examples/aws-virtual-org-onboarding)).
+```hcl
+provider "aws" {
+  region = "us-east-1"
+}
+
+module "upwind_virtual_org_account_onboarding" {
+  source  = "upwindsecurity/onboarding/aws"
+  version = "~> 5.0"
+
+  is_virtual_organization      = true
+  upwind_cloud_organization_id = "<<upwind-cloud-organization-id>>"
+  deployment_region            = "us"
+
+  external_id           = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
+  management_account_id = "098765432109"
+  role_name_suffix      = "abcd1234"
+
+  # optional. for cloudscanner installation only
+  orchestrator_account_id = "123456789012"
+
+  # the credentials the onboarding Lambda registers the account with (or upwind_cloudscanner_auth_secret_arn)
+  upwind_cloudscanner_auth_client_id    = "<<client-id>>"
+  upwind_cloudscanner_auth_secret_value = "<<client-secret>>"
+}
+```
+
+
+### CloudFormation StackSets deployment
+The [`cloudformation_org_onboarding`](modules/cloudformation_org_onboarding) submodule onboards the organization with
+Upwind's CloudFormation template instead of creating the resources itself: Terraform creates one CloudFormation stack in
+the management account (or a delegated administrator account), and the stack's StackSets create the roles in the
+organization's accounts, including accounts that join the organization later (auto-deployment). Full example:
+[`examples/cloudformation-org-onboarding`](examples/cloudformation-org-onboarding).
+
+```hcl
+provider "aws" {
+  region = "us-east-1"
+}
+
+module "upwind_aws_org_onboarding" {
+  source = "upwindsecurity/onboarding/aws//modules/cloudformation_org_onboarding"
+  # Get versions from https://registry.terraform.io/modules/upwindsecurity/onboarding/aws/latest
+  version = "~> 5.0"
+
+  external_id                         = "F083B753-06B5-40B2-BE41-4035D6A7B6C7"
+  management_account_id               = "098765432109"
+  install_roles_in_management_account = true
+  role_name_suffix                    = "otmgax1m"
+
+  # optional. for cloudscanner installation only
+  orchestrator_account_id               = "123456789012"
+  upwind_cloudscanner_auth_client_id    = "<<cloudscanner-client-id>>"
+  upwind_cloudscanner_auth_secret_value = "<<cloudscanner-client-secret>>"
+
+  # optional. the StackSets deploy to the organization root (every account) by default
+  organizational_unit_ids = ["ou-abcd-12345678"]
+}
+
+# Output the ARN of the organization discovery role. This ARN should be
+# entered into the Upwind console to complete the onboarding process.
+output "discovery_arn" {
+  value = module.upwind_aws_org_onboarding.organization_discovery_role_arn
+}
+```
+
+Compared with the root module:
+* **Where it is applied:** once, in the management account. To deploy from a delegated administrator account, apply it
+  there and set `is_delegated_admin_account = true` (`management_account_id` is still the management account's). The
+  plan fails if it is applied in any other account.
+* **Settings:** the settings the two share have the same names and types. Each sets a parameter of the template; a
+  setting left unset (null) is not passed, so the template's default applies. These defaults match the root module's,
+  except `install_roles_in_management_account`: the template installs the roles in the management account unless it is
+  set to `false`.
+* **StackSet settings:** `organizational_unit_ids`, `target_accounts`, `target_account_filter_type`, `permission_model`,
+  `stackset_name`, `target_region`, `auto_deployment_enabled`, `retain_stacks_on_account_removal`,
+  `rollback_on_failure`, `aws_administration_role_arn` and `aws_execution_role_name` choose where and how the roles are
+  deployed.
+* **Not available:** the per-account allowlists (`upwind_feature_dspm_account_whitelist`,
+  `upwind_feature_dspm_rds_account_allowlist`, `upwind_agentless_k8s_account_whitelist`), since the StackSets apply the
+  same settings to every account; virtual organizations and the single account onboarding Lambda; `ssm_parameter_prefix`
+  and `cloudscanner_secret_name`.
+* **Template version:** each module version deploys the CloudFormation template released with it (its
+  `cloudformation_release_version` output), from Upwind's bucket for the AWS partition. To take a newer template,
+  update the module version.
+* **Your own copies of the templates:** set `cloudformation_template_url` (the combined template),
+  `account_service_roles_template_url` and `orchestrator_account_roles_template_url` (the templates it deploys to the
+  accounts). Copy all three from the same release.
+* Use one or the other for an organization: the two create roles with the same names.
 
 ## Providers
 
@@ -339,3 +562,141 @@ output "discovery_arn" {
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_partition.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/partition) | data source |
 <!-- END_TF_DOCS -->
+
+## Upgrade notes
+These notes cover upgrading from 4.x to 5.0.
+
+### AWS provider 6
+The module now requires the AWS provider `>= 6.0` (previously `>= 5.32`): it reads the region from the `region`
+attribute of the `aws_region` data source, which replaces the deprecated `name`. If your configuration pins the AWS
+provider to 5.x, upgrade it (see the provider's
+[version 6 upgrade guide](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/guides/version-6-upgrade))
+before upgrading this module.
+
+### Onboarding settings, additional orchestrator accounts and DSPM RDS
+This release brings the module in line with the Upwind CloudFormation (v3) onboarding templates.
+
+New inputs (all optional; the defaults keep a single orchestrator account):
+* `additional_orchestrator_account_ids`: further orchestrator accounts alongside `orchestrator_account_id`, which
+  remains required. The CloudScanner admin role, credentials secret and onboarding settings are also created in these
+  accounts, and the CloudScanner Execution role in every account trusts their CloudScanner admin role. In SaaS mode
+  the default orchestrator account gets the onboarding settings and the customer assume role but no CloudScanner
+  admin role or credentials secret; the additional orchestrator accounts get all three.
+* `outpost_only_account_ids`: in SaaS mode, accounts the Upwind SaaS CloudScanners must not scan (the customer assume
+  role is denied the CloudScanner Execution role there).
+* `ssm_parameter_prefix`: the SSM Parameter Store path of the onboarding settings (default
+  `/upwind/onboarding/configuration`, plus `/<role_name_suffix>` when a suffix is set).
+* `cloudscanner_dspm_rds_execution_policy_name`: the base name of the new DSPM RDS policy for the CloudScanner
+  Execution role (default `UpwindCloudScannerDspmRdsExecutionPolicy`).
+* `cloudscanner_dspm_rds_policy_name`: the base name of the DSPM RDS policy for the CloudScanner admin role (default
+  `UpwindCloudScannerDspmRdsPolicy`, the name used so far). Must differ from
+  `cloudscanner_dspm_rds_execution_policy_name`.
+* `cloudscanner_saas_customer_assume_role_permissions_boundary`: an optional permissions boundary (policy ARN, or name
+  and path) for the CloudScanner SaaS customer assume role, as for the other roles' boundaries.
+
+Upgrade order and region:
+* Apply the orchestrator accounts (default and additional), which create the onboarding settings parameter, **before**
+  the management account. The upgraded Organization Discovery role gets the `upwind:aws:SSMParameterPrefix` tag, and
+  from then on Upwind reads the onboarding settings from that parameter; until the parameter exists, discovery of the
+  orchestrator accounts fails (settings not found).
+* Apply every account with the same AWS provider region as the management account. The region in the
+  `upwind:aws:SSMParameterPrefix` tag comes from the management account's provider, while the parameter is created in
+  the region of each orchestrator account's apply; if they differ, Upwind does not find the parameter.
+
+Changes on upgrade:
+* Each orchestrator account gets a new SSM parameter, `<ssm_parameter_prefix>[/<role_name_suffix>]/settings1`, holding the
+  onboarding settings (secret ARN, role names, instance profile, feature flags, additional orchestrator and Outpost-only
+  accounts). The Account Service role can read it. The roles carry the v3 discovery tags (see below).
+* DSPM RDS (only when `upwind_feature_dspm_rds_enabled = true`): the CloudScanner Execution role now gets its own
+  least-privilege policy, `UpwindCloudScannerDspmRdsExecutionPolicy`, in place of the shared
+  `UpwindCloudScannerDspmRdsPolicy`. The shared policy stays attached to the CloudScanner admin role; as in the
+  CloudFormation templates, it is also still created, unattached, in the other accounts. The attachment
+  `aws_iam_role_policy_attachment.cloudscanner_execution_role_dspm_rds` is therefore **replaced** (detached and
+  re-attached) on upgrade. This is the only replacement; every other change is an in-place update or an addition.
+* CloudScanner admin role: its Secrets Manager permissions move from the operational and scaler policies into a new
+  inline policy, `CloudScannerSecretsAccessPolicy` (the same permissions, granted once). `iam:PassRole` /
+  `iam:GetRole` on the CloudScanner admin role now name the role in the account itself; in an additional
+  orchestrator account they previously named the default orchestrator account's role, which a role cannot pass.
+* DSPM RDS tagging is narrowed: `rds:AddTagsToResource` is now allowed only on RDS instances, clusters and snapshots
+  named `cloudscanner-dspm-*` (previously any in the account, when the request set the `UpwindComponent` tag).
+* Discovery tags follow the v3 CloudFormation templates. Tags removed:
+  * Organization Discovery role: `upwind:aws:CloudScannerAdministrationRoleProfileName`,
+    `upwind:aws:CloudScannerExecutionRoleName`, `upwind:aws:HasDSPMPermissions`, `upwind:aws:HasDSPMRDSPermissions`,
+    `upwind:aws:HasCSAutomationPermissions`, and the duplicates `upwind::AccountServiceRoleName`,
+    `upwind::CloudScannerAdministrationRoleName`, `upwind::CloudScannerExecutionRoleName` and
+    `upwind::OrchestratorAccountId`.
+  * Account Service role: `upwind:aws:CloudScannerExecutionRoleName`, `upwind:aws:CloudScannerInstallRegion`,
+    `upwind:aws:CloudScannerSecretARN`, `upwind:aws:HasCSAutomationPermissions` and
+    `upwind:aws:HasCSEC2NetworkPermissions`; outside virtual organizations also `upwind:aws:CloudScannerSaaSMode`,
+    `upwind:aws:CloudScannerAdministrationRoleName` and `upwind:aws:CustomerAssumeRoleName`.
+  * CloudScanner Execution role: `upwind:aws:OnboardingType`, `upwind:aws:DSPMRDSEnabled` and
+    `upwind:aws:DSPMRDSEnabledAccount`.
+* Tags added or changed:
+  * Organization Discovery role: new `upwind:aws:SSMParameterPrefix` (the ARN prefix of the onboarding settings
+    parameter). `upwind:aws:AccountServiceRoleName`, `upwind:aws:CloudScannerAdministrationRoleName` and
+    `upwind:aws:CustomerAssumeRoleName` now always include the IAM path (`/UpwindAccountServiceRole` with the default
+    path, previously `UpwindAccountServiceRole`). `upwind:aws:OrchestratorAccountId` also lists the additional
+    orchestrator accounts, `:`-separated. `upwind:aws:CloudScannerAdministrationRoleName` is set only outside SaaS
+    mode, `upwind:aws:CustomerAssumeRoleName` only in SaaS mode.
+  * Account Service role: `upwind:aws:HasDSPMPermissions`, `upwind:aws:HasDSPMRDSPermissions` and
+    `upwind:aws:HasSelfManagedKMSKey` are now set in every account (previously only the orchestrator account), and the
+    DSPM ones follow the DSPM account allowlists.
+  * Account Service role in a virtual organization: it carries the discovery tags of the v3 Organization Discovery
+    role. New `upwind:aws:SSMParameterPrefix`; `upwind:aws:AccountServiceRoleName`,
+    `upwind:aws:CloudScannerAdministrationRoleName` and `upwind:aws:CustomerAssumeRoleName` include the IAM path;
+    `upwind:aws:OrchestratorAccountId` also lists the additional orchestrator accounts. With an orchestrator account
+    set, `upwind:aws:CloudScannerAdministrationRoleName` is set outside SaaS mode and
+    `upwind:aws:CustomerAssumeRoleName` in SaaS mode, in every account.
+* The internal sub-modules drop inputs they no longer use: `iam_org_discovery_role` (`cloudscanner_admin_role_profile_name`,
+  `cloudscanner_execution_role_name`, `upwind_feature_dspm_enabled`, `upwind_feature_dspm_rds_enabled`,
+  `upwind_cloudscanner_management_enabled`) and `iam_cloudscanner_execution_role` (`upwind_feature_dspm_rds_enabled`,
+  `upwind_feature_dspm_rds_account_allowlist`). `iam_org_discovery_role` and `iam_account_service_role` take
+  `trusted_account_id` (the 12-digit Upwind account) in place of `trusted_arn`. The root module's inputs are unchanged.
+* Trust policies name the trusted accounts by account ID rather than by their `arn:<partition>:iam::<account>:root`
+  ARN; IAM treats the two as the same, so existing roles are not changed.
+* The CloudScanner SaaS customer assume role gains the `upwind:aws:HasDSPMPermissions`,
+  `upwind:aws:HasDSPMRDSPermissions` and `upwind:aws:CloudScannerExecutionRoleName` tags, and the CloudScanner
+  credentials secret gains a description. Both are updated in place.
+* With DSPM RDS enabled, the VPC (elastic network interface) permissions of the DSPM RDS scanning lambda move from
+  the managed policy `UpwindCloudScannerDspmRdsVpcAccessPolicy` (removed, with its attachment) to the inline policy
+  `DspmRdsExecutorVpcEniPolicy` on the CloudScanner admin role.
+* The CloudScanner Execution role's `upwind:aws:DSPMEnabled` and `upwind:aws:DSPMEnabledAccount` tags change from
+  `true`/`false` to `Yes`/`No`, like the role tags' other flags. They are updated in place.
+* Some permissions that existing installations have are **removed**, to match the CloudFormation templates:
+  * Account Service role: `AccessAppSync` (`appsync:ListGraphqlApis`, `appsync:GetGraphqlApi`),
+    `AccessIdentityStoreAuth` (`identitystore-auth:BatchGetSession`, `identitystore-auth:ListSessions`) and
+    `AccessLogs` (`logs:GetLogEvents`) in the view policy; in the orchestrator account, `AccessIAMInstanceProfile` and
+    `AutoscalingServiceLinkedRoleUsagePolicy` (`iam:AttachRolePolicy` / `iam:PutRolePolicy` on the autoscaling
+    service-linked role).
+  * CloudScanner admin role: `autoscaling:*` / `ec2:*` on CloudScanner-tagged Auto Scaling groups and launch templates
+    and an `s3:GetObject` on the serverless bucket (operational policy); `ec2:DescribeFleetInstances`,
+    `autoscaling:DescribeAutoScalingGroups` and `kms:Decrypt` (snapshotter policy). `autoscaling:*` on CloudScanner
+    Auto Scaling groups is narrowed to an explicit list of actions.
+  * CloudScanner Execution role: `ec2:DescribeFleetInstances` and `autoscaling:DescribeAutoScalingGroups`; with DSPM RDS,
+    the RDS restore, instance/cluster modify and delete, instance/cluster tagging and `rds-db:connect` permissions
+    (these stay on the CloudScanner admin role). The Execution role now copies only its own account's snapshots, and
+    only those already tagged `UpwindComponent=CloudScanner`.
+
+### CloudScanner SaaS trusted account
+**Breaking:** with `is_saas = true`, `cloudscanner_saas_trusted_account_id` is now required. It previously fell back
+to `upwind_trusted_account_id` when unset, which configured the CloudScanner SaaS customer assume role to trust the
+wrong Upwind account, so the SaaS CloudScanners could not assume it. A plan with `is_saas = true` and no
+`cloudscanner_saas_trusted_account_id` now fails with an error; set it to the Upwind SaaS account ID Upwind provides.
+Installations that already set it are unaffected.
+
+### AWS partitions
+The module supports the commercial (`aws`), China (`aws-cn`) and GovCloud (`aws-us-gov`) partitions. The values that
+differ by partition (the Upwind trusted and publishing accounts, the Upwind templates bucket and its URLs) follow the
+partition of the AWS provider, and the KMS `kms:ViaService` and `aws:CalledVia` conditions use the partition's DNS
+suffix. In China, CloudScanner workers download their artifacts with signed requests, so the CloudScanner admin role
+also gets `s3:GetObject` on the Upwind distribution buckets there.
+
+`upwind_trusted_account_id` now defaults to `null`, meaning Upwind's account for the partition. In the commercial
+partition this is the same as the previous default (`340457201789`). Leave it unset unless Upwind asks you to set it.
+
+`upwind_cfn_bucket` has been removed: the templates bucket is always Upwind's bucket for the partition. Remove it from
+your configuration.
+
+The new `upwind_dev_environment` input (default `false`) points the module at the Upwind dev environment: it selects
+the dev environment's trusted account and templates bucket for the partition in one setting, in place of setting
+`upwind_trusted_account_id` and `upwind_cfn_bucket`. `upwind_trusted_account_id` still overrides it when set.

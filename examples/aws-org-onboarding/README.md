@@ -15,7 +15,10 @@ account type:
   roles when `install_roles_in_management_account` is enabled.
 - **Orchestrator account** (`orchestrator_account_id`): receives the
   CloudScanner administration role and the CloudScanner credentials secret in
-  addition to the standard roles.
+  addition to the standard roles (in SaaS mode, `is_saas = true`, a customer
+  assume role for the Upwind SaaS instead). Additional orchestrator accounts
+  (`additional_orchestrator_account_ids`) receive the same orchestrator
+  resources, but always the administration role and secret.
 - **All other accounts**: receive the Account Service and CloudScanner
   Execution roles.
 
@@ -60,7 +63,7 @@ module "upwind_org_account_onboarding" {
 }
 
 output "discovery_arn" {
-  value = module.upwind_aws_org_onboarding.organization_discovery_role_arn
+  value = module.upwind_org_account_onboarding.organization_discovery_role_arn
 }
 ```
 

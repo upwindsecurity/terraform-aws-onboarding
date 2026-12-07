@@ -1,3 +1,18 @@
+# Upwind AWS Organization Onboarding with CloudFormation StackSets
+
+Onboards an AWS Organization into Upwind with Upwind's CloudFormation template: the module creates one CloudFormation
+stack in the management account (or a delegated administrator account, with `is_delegated_admin_account = true`), and
+the stack's StackSets create the Upwind roles in the organization's accounts, including accounts that join later.
+
+Each variable sets the template parameter named in its description. A variable left unset (null) is not passed, so the
+template's default applies. Each module version deploys the CloudFormation template released with it, from Upwind's
+bucket for the AWS partition; to deploy your own copies of the templates instead, set `cloudformation_template_url`,
+`account_service_roles_template_url` and `orchestrator_account_roles_template_url`.
+
+See the full example, [`examples/cloudformation-org-onboarding`](../../examples/cloudformation-org-onboarding), and
+[CloudFormation StackSets deployment](../../README.md#cloudformation-stacksets-deployment) for how the module compares
+with the root module.
+
 <!-- BEGIN_TF_DOCS -->
 
 ## Requirements
