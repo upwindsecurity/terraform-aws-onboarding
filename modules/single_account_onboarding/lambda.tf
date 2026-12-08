@@ -5,8 +5,11 @@ resource "aws_lambda_function" "single_account_onboarding" {
   runtime       = "python3.13"
   architectures = ["x86_64"]
   timeout       = 30
-  s3_bucket = join("-", [
-    # the partition's Upwind Lambda code bucket in this region
+  s3_bucket = (contains(["DEV", "DEV-EU"], upper(var.deployment_region)) || var.upwind_dev_environment) ? join("-", [
+    local.serverless_bucket_prefix,
+    "dev",
+    data.aws_region.current.region
+    ]) : join("-", [
     local.serverless_bucket_prefix,
     data.aws_region.current.region
   ])
@@ -20,9 +23,7 @@ resource "aws_lambda_function" "single_account_onboarding" {
   environment {
     variables = {
       UPWIND_CLIENT_CREDENTIALS_ARN = (var.upwind_client_credentials_secret_arn == null) ? one(aws_secretsmanager_secret.onboarding[*].id) : var.upwind_client_credentials_secret_arn
-      UPWIND_AUTH_URL               = local.upwind_region_endpoint.upwind_auth_url
-      UPWIND_API_URL                = local.upwind_region_endpoint.upwind_api_url
-      UPWIND_AUTH_AUDIENCE          = local.upwind_region_endpoint.upwind_auth_audience
+      UPWIND_DEPLOYMENT_REGION      = var.deployment_region
       UPWIND_CLOUD_ORG_ID           = var.cloud_organization_id
     }
   }
