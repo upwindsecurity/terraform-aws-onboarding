@@ -10,11 +10,11 @@ variable "upwind_lambda_execution_role_name" {
 }
 
 variable "deployment_region" {
-  description = "Upwind SaaS region the account is onboarded to (us, eu, ap, au, dev). Selects the Upwind auth and API endpoints."
+  description = "Upwind SaaS region the account is onboarded to (ap, au, ca, dev, dev-eu, eu, pdc02, us). Selects the Upwind auth and API endpoints."
   type        = string
   validation {
-    condition     = contains(["us", "eu", "ap", "au", "dev"], var.deployment_region)
-    error_message = "deployment_region must be one of us, eu, ap, au, dev."
+    condition     = contains(["ap", "au", "ca", "dev", "dev-eu", "eu", "pdc02", "us"], var.deployment_region)
+    error_message = "deployment_region must be one of ap, au, ca, dev, dev-eu, eu, pdc02, us."
   }
 }
 

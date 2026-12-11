@@ -62,7 +62,7 @@ locals {
     }
   }
   # upwind_dev_environment selects the Upwind dev environment's values (the <partition>-dev entries)
-  partition = local.partitions["${data.aws_partition.current.partition}${var.upwind_dev_environment ? "-dev" : ""}"]
+  partition = local.partitions[data.aws_partition.current.partition]
 
   # upwind_serverless_bucket_prefix replaces the partition's Lambda code buckets.
   serverless_bucket_prefix = var.upwind_serverless_bucket_prefix != null ? trimsuffix(var.upwind_serverless_bucket_prefix, "-") : local.partition.serverless_bucket_prefix
