@@ -13,7 +13,7 @@ variable "management_account_id" {
 }
 
 variable "is_delegated_admin_account" {
-  description = "Is delegated Admin account - to be configured when using and Delegated Admin account. Not used when the Permission Model is SELF_MANAGED, which always creates the Stack Instances as the account running the stack. This option is passed to the StackSet so that it can create the Stack Instances using the delegate admin user rather than the user creating the Stack. Set to 'Yes' if using a delegate admin account, otherwise leave as the default 'No' when using the management account. The template parameter IsDelegatedAdminAccount; when null, its default applies (false)."
+  description = "Is delegated Admin account - to be configured when using and Delegated Admin account. Not used when the Permission Model is SELF_MANAGED, which always creates the Stack Instances as the account running the stack. This option is passed to the StackSet so that it can create the Stack Instances using the delegate admin user rather than the user creating the Stack. Set to 'Yes' if using a delegate admin account, otherwise leave as the default 'No' when using the management account. From a delegated admin account, InstallRolesInManagementAccount is not used: the StackSets deploy to it like any other member account, so it must be in the OrganizationalUnitIds and selected by TargetAccounts. The template parameter IsDelegatedAdminAccount; when null, its default applies (false)."
   type        = bool
   default     = null
 }
@@ -93,13 +93,17 @@ variable "orchestrator_account_id" {
 }
 
 variable "additional_orchestrator_account_ids" {
-  description = "A list of 12-digit account IDs to treat as additional Upwind orchestrator accounts, alongside the default orchestrator account. The CloudScanners are installed and managed in each orchestrator account. The orchestrator resources are deployed to these accounts, the CloudScanner Execution role in every account trusts their CloudScanner Administration role, and the list is recorded in the onboarding settings and in a tag on the Organization (discovery) role so that Upwind can find them. Leave empty to use only the default orchestrator account. The template parameter AdditionalOrchestratorAccountIds; when null, its default applies ([])."
+  description = "A list of up to 15 12-digit account IDs to treat as additional Upwind orchestrator accounts, alongside the default orchestrator account. The CloudScanners are installed and managed in each orchestrator account. The orchestrator resources are deployed to these accounts, the CloudScanner Execution role in every account trusts their CloudScanner Administration role, and the list is recorded in the onboarding settings and in a tag on the Organization (discovery) role so that Upwind can find them; the tag's length limit sets the maximum. Leave empty to use only the default orchestrator account. The template parameter AdditionalOrchestratorAccountIds; when null, its default applies (\"\")."
   type        = list(string)
   default     = null
 
   validation {
     condition     = var.additional_orchestrator_account_ids == null || alltrue([for id in coalesce(var.additional_orchestrator_account_ids, []) : can(regex("^[0-9]{12}$", id))])
     error_message = "Each additional orchestrator account id must be a 12-digit AWS account ID."
+  }
+  validation {
+    condition     = length(coalesce(var.additional_orchestrator_account_ids, [])) <= 15
+    error_message = "At most 15 additional orchestrator accounts are supported."
   }
 }
 
@@ -130,7 +134,7 @@ variable "upwind_cloudscanner_auth_secret_value" {
 }
 
 variable "upwind_cloudscanner_auth_secret_arn" {
-  description = "An ARN for an existing CloudScanner secret can be specified as an alternative to the client ID and client secret on Outpost deployments. If provided, it will be used instead of creating a secret. This needs to be accessible to the CloudScanners which shall be installed in the orchestrator account. For SaaS deployments, this field should remain empty. The template parameter UpwindClientSecretARN; when null, its default applies (\"\")."
+  description = "An existing secret holding the Upwind client credentials, as an alternative to the client ID and client secret: its ARN, or its name. If provided, no secret is created. A name refers to the secret of that name in the account and region each stack is deployed in, so with additional orchestrator accounts (AdditionalOrchestratorAccountIds) give a name, and create the secret in each orchestrator account: an ARN refers to a secret in one account only. A name must not end in a hyphen followed by six characters, which Secrets Manager reads as an ARN's random suffix. The template parameter UpwindClientSecretARN; when null, its default applies (\"\")."
   type        = string
   default     = null
 }
@@ -366,7 +370,7 @@ variable "organizational_unit_ids" {
 }
 
 variable "target_accounts" {
-  description = "A list of specific account IDs into which the roles will be created. When the Permission Model is SERVICE_MANAGED, this list is treated as a filter which will be applied the the accounts in the provided OUs as described in the following filter. When it is SELF_MANAGED, this is the list of accounts the StackSet is deployed to, and it is required. The accounts must exist in the AWS Org being onboarded, otherwise the request to create the StackSet will fail. The maximum size of a Cloudformation parameter means this option is limited to approx 300 accounts. IMPORTANT: The management account id should not be included in this list as it is not managed by a SERVICE-MANAGED StackSets. The template parameter TargetAccounts; when null, its default applies ([])."
+  description = "A list of specific account IDs into which the roles will be created. When the Permission Model is SERVICE_MANAGED, this list is treated as a filter which will be applied the the accounts in the provided OUs as described in the following filter. When it is SELF_MANAGED, this is the list of accounts the StackSet is deployed to, and it is required. The accounts must exist in the AWS Org being onboarded, otherwise the request to create the StackSet will fail. The maximum size of a Cloudformation parameter means this option is limited to approx 300 accounts. IMPORTANT: Under SERVICE_MANAGED, don't include the management account, which a SERVICE_MANAGED StackSet can't deploy to. The orchestrator accounts must be among the accounts this list selects, as the orchestrator resources need the roles the StackSet deploys. The template parameter TargetAccounts; when null, its default applies ([])."
   type        = list(string)
   default     = null
 }
@@ -378,7 +382,7 @@ variable "target_account_filter_type" {
 }
 
 variable "permission_model" {
-  description = "The permission model to use for the stack set. Use SERVICE_MANAGED (the default) when deploying from the AWS Organizations management account or a delegated administrator. Use SELF_MANAGED only when that access is not available - this requires the StackSet administration and execution roles to already exist (see the AWS StackSet prerequisites for self-managed permissions). The template parameter PermissionModel; when null, its default applies (\"SERVICE_MANAGED\")."
+  description = "The permission model to use for the stack set. Use SERVICE_MANAGED (the default) when deploying from the AWS Organizations management account or a delegated administrator. Use SELF_MANAGED only when that access is not available - this requires the StackSet administration and execution roles to already exist (see the AWS StackSet prerequisites for self-managed permissions). Under SELF_MANAGED, InstallRolesInManagementAccount is not used: to deploy the roles to this account, include it in TargetAccounts and create the StackSet execution role in it too. The template parameter PermissionModel; when null, its default applies (\"SERVICE_MANAGED\")."
   type        = string
   default     = null
 

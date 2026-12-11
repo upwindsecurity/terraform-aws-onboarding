@@ -39,7 +39,7 @@ variable "orchestrator_account_id" {
 variable "additional_orchestrator_account_ids" {
   # The orchestrator resources (CloudScanner admin role, secret, onboarding settings) are also created in these
   # accounts, and the CloudScanner execution role in every account trusts their CloudScanner admin role.
-  description = "A list of 12-digit account IDs to treat as additional Upwind orchestrator accounts, alongside the default orchestrator account. The CloudScanners are installed and managed in each orchestrator account. The orchestrator resources are deployed to these accounts, the CloudScanner Execution role in every account trusts their CloudScanner Administration role, and the list is recorded in the onboarding settings and in a tag on the Organization (discovery) role so that Upwind can find them. Leave empty to use only the default orchestrator account."
+  description = "A list of up to 15 12-digit account IDs to treat as additional Upwind orchestrator accounts, alongside the default orchestrator account. The CloudScanners are installed and managed in each orchestrator account. The orchestrator resources are deployed to these accounts, the CloudScanner Execution role in every account trusts their CloudScanner Administration role, and the list is recorded in the onboarding settings and in a tag on the Organization (discovery) role so that Upwind can find them; the tag's length limit sets the maximum. Leave empty to use only the default orchestrator account."
   type        = list(string)
   default     = []
   nullable    = false
@@ -47,6 +47,10 @@ variable "additional_orchestrator_account_ids" {
   validation {
     condition     = alltrue([for id in var.additional_orchestrator_account_ids : can(regex("^[0-9]{12}$", id))])
     error_message = "Each additional orchestrator account id must be a 12-digit AWS account ID."
+  }
+  validation {
+    condition     = length(var.additional_orchestrator_account_ids) <= 15
+    error_message = "At most 15 additional orchestrator accounts are supported."
   }
 }
 
@@ -243,13 +247,13 @@ variable "upwind_cloudscanner_auth_secret_value" {
 }
 
 variable "upwind_cloudscanner_auth_secret_arn" {
-  description = "An ARN for an existing CloudScanner secret can be specified as an alternative to the client ID and client secret on Outpost deployments. If provided, it will be used instead of creating a secret. This needs to be accessible to the CloudScanners which shall be installed in the orchestrator account. For SaaS deployments, this field should remain empty."
+  description = "An existing secret holding the Upwind client credentials, as an alternative to the client ID and client secret: its ARN, or its name. If provided, no secret is created. A name refers to the secret of that name in the account and region each stack is deployed in, so with additional orchestrator accounts (AdditionalOrchestratorAccountIds) give a name, and create the secret in each orchestrator account: an ARN refers to a secret in one account only. A name must not end in a hyphen followed by six characters, which Secrets Manager reads as an ARN's random suffix."
   type        = string
   default     = null
   validation {
-    # wildcard following '^arn:' accounts for use of AWS partitions
-    condition     = can(regex("^arn:.+:secretsmanager:[a-z]{2}-[a-z]+-\\d:[0-9]{12}:secret:[a-zA-Z0-9_./-]+-[a-zA-Z0-9]+$", var.upwind_cloudscanner_auth_secret_arn)) || var.upwind_cloudscanner_auth_secret_arn == null
-    error_message = "The secret ARN must be a valid AWS Secrets Manager ARN."
+    # as the template parameter's AllowedPattern: a secret ARN (any partition) or a secret name
+    condition     = var.upwind_cloudscanner_auth_secret_arn == null || can(regex("^(arn:[a-z-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[a-zA-Z0-9/_+=.@-]+|[a-zA-Z0-9/_+=.@-]+)$", var.upwind_cloudscanner_auth_secret_arn))
+    error_message = "upwind_cloudscanner_auth_secret_arn must be an AWS Secrets Manager secret ARN or a secret name."
   }
 }
 
