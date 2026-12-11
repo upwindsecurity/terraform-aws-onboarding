@@ -372,6 +372,24 @@ resource "aws_iam_role_policy" "account_service_view_access_policy" {
           "batch:List*"
         ]
         Resource = "*"
+      },
+      {
+        Sid    = "AccessDataServices"
+        Effect = "Allow"
+        Action = [
+          "macie2:GetMacieSession",
+          "memorydb:DescribeSubnetGroups",
+          "ses:ListEmailIdentities",
+          "aoss:ListCollections",
+          "aoss:BatchGetCollection"
+        ]
+        Resource = "*"
+      },
+      {
+        Sid      = "AccessKeyspacesCatalog"
+        Effect   = "Allow"
+        Action   = ["cassandra:Select"]
+        Resource = "arn:${data.aws_partition.current.partition}:cassandra:*:${data.aws_caller_identity.current.account_id}:/keyspace/system*"
       }
     ]
   })
