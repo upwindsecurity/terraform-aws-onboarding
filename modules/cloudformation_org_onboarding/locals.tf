@@ -3,5 +3,5 @@ locals {
   upwind_version = "TF-5.0.0"
 
   # The CloudFormation release this module version deploys (null: the latest published template).
-  cfn_release_version = "v1.72.4"
+  cfn_release_version = "v1.74.0"
 }

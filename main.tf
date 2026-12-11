@@ -3,6 +3,7 @@
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
+data "aws_region" "current" {}
 
 # The Org discovery only needs to be created in the management account
 module "org_discovery_role" {
@@ -51,7 +52,7 @@ module "account_service_role" {
   account_service_cloudscanner_ec2_network_policy_name = local.account_service_cloudscanner_ec2_network_policy_name
 
   # Set the secret - either to the created secret or the ARN provided
-  cloudscanner_secret_arn = local.condition_create_cloudscanner_secret ? one(module.cloudscanner_secret[*]).secret.arn : var.upwind_cloudscanner_auth_secret_arn
+  cloudscanner_secret_arn = local.condition_create_cloudscanner_secret ? one(module.cloudscanner_secret[*]).secret.arn : (local.condition_cloudscanner_use_arn ? local.given_cloudscanner_secret_arn : null)
 
   # The management account could be chosen as the orchestrator account (not recommended), so the role should be
   # created with the additional permissions
@@ -102,7 +103,7 @@ module "cloudscanner_admin_role" {
   custom_tags                          = var.custom_tags
 
   # Set the secret - either to the created secret or the ARN provided
-  cloudscanner_secret_arn = local.condition_create_cloudscanner_secret ? one(module.cloudscanner_secret[*]).secret.arn : var.upwind_cloudscanner_auth_secret_arn
+  cloudscanner_secret_arn = local.condition_create_cloudscanner_secret ? one(module.cloudscanner_secret[*]).secret.arn : (local.condition_cloudscanner_use_arn ? local.given_cloudscanner_secret_arn : null)
   # The created secret is granted by name pattern when it has the default name, otherwise by its ARN.
   create_cloudscanner_secret     = local.condition_create_cloudscanner_secret && var.cloudscanner_secret_name == local.default_cloudscanner_secret_name
   credentials_secret_name_prefix = var.credentials_secret_name_prefix
@@ -587,7 +588,7 @@ module "single_account_onboarding" {
   custom_tags                     = var.custom_tags
   credentials_secret_name_prefix  = var.credentials_secret_name_prefix
   # the Lambda's own secret (snake_case keys), unless an existing secret is given
-  upwind_client_credentials_secret_arn = var.upwind_cloudscanner_auth_secret_arn
+  upwind_client_credentials_secret_arn = local.condition_cloudscanner_use_arn ? local.given_cloudscanner_secret_arn : null
   upwind_client_id                     = var.upwind_cloudscanner_auth_client_id
   upwind_client_secret                 = var.upwind_cloudscanner_auth_secret_value
 
@@ -686,6 +687,15 @@ resource "null_resource" "validate_orchestrator_accounts" {
     precondition {
       condition     = length(var.additional_orchestrator_account_ids) == 0 || var.orchestrator_account_id != null
       error_message = "additional_orchestrator_account_ids requires orchestrator_account_id - the additional orchestrator accounts augment the default orchestrator account."
+    }
+  }
+}
+
+resource "null_resource" "validate_cloudscanner_secret" {
+  lifecycle {
+    precondition {
+      condition     = length(var.additional_orchestrator_account_ids) == 0 || !can(regex("^arn:", var.upwind_cloudscanner_auth_secret_arn))
+      error_message = "With additional_orchestrator_account_ids, upwind_cloudscanner_auth_secret_arn must be a secret name (the secret of that name in each orchestrator account), not an ARN, which names a secret in one account only."
     }
   }
 }

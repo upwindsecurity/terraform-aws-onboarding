@@ -40,7 +40,13 @@ resource "aws_iam_role_policy" "lambda_execution_policy" {
         Effect = "Allow"
         Action = ["secretsmanager:GetSecretValue"]
         # the given secret, else the one created for the Lambda
-        Resource = (var.upwind_client_credentials_secret_arn != null) ? var.upwind_client_credentials_secret_arn : one(aws_secretsmanager_secret.onboarding[*].id)
+        Resource = [[
+          var.upwind_client_credentials_secret_arn,
+          join("", [
+            var.upwind_client_credentials_secret_arn,
+            "-??????"
+          ])
+        ], one(aws_secretsmanager_secret.onboarding[*].id)][(var.upwind_client_credentials_secret_arn != null) ? 0 : 1]
       },
       {
         Sid      = "GetCallerIdentity"
