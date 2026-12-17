@@ -1,5 +1,5 @@
 locals {
-  upwind_version = "TF-5.0.0"
+  upwind_version = "TF-5.0.1"
 
   # The orchestrator account id as an empty string when none was supplied.
   orchestrator_account_id = var.orchestrator_account_id == null ? "" : var.orchestrator_account_id

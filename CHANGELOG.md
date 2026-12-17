@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [5.0.1](https://github.com/upwindsecurity/terraform-aws-onboarding/compare/v5.0.0...v5.0.1) (2026-12-17)
+
+### Bug Fixes
+
+* **UP-19559:** make management_account_id optional for virtual organziations ([#81](https://github.com/upwindsecurity/terraform-aws-onboarding/issues/81)) ([29a28a1](https://github.com/upwindsecurity/terraform-aws-onboarding/commit/29a28a1dc3cdf9bba71e9bbf3ec0f5a44bb7350f))
+
 ## [5.0.0](https://github.com/upwindsecurity/terraform-aws-onboarding/compare/v4.12.0...v5.0.0) (2026-12-07)
 
 ### ⚠ BREAKING CHANGES
