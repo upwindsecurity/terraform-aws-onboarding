@@ -622,12 +622,11 @@ resource "null_resource" "validate_management_account_is_set_for_aws_organizatio
 resource "null_resource" "validate_cloudscanner_auth" {
   lifecycle {
 
-    # Only validate if orchestrator is provided AND not in SaaS mode (in SaaS mode, only in the additional
-    # orchestrator accounts, which get the CloudScanner admin role and secret)
+    # Only enforce in accounts that actually create the CloudScanner admin role and secret; a member account
+    # (not an orchestrator) creates no credential-bearing resources, so it needs no credentials.
     precondition {
       condition = (
-        (local.condition_is_saas_mode && !local.condition_create_orchestration_account_resources) ||
-        !local.condition_has_orchestrator_account_id ||
+        !local.condition_create_orchestration_account_resources ||
         local.condition_cloudscanner_has_any_secret_config
       )
       error_message = "CloudScanner auth is required when an orchestrator account is provided. Provide either a secret ARN or client_id and client_secret."
@@ -636,8 +635,7 @@ resource "null_resource" "validate_cloudscanner_auth" {
     # If NOT using ARN → client_id must exist when secret exists
     precondition {
       condition = (
-        (local.condition_is_saas_mode && !local.condition_create_orchestration_account_resources) ||
-        !local.condition_has_orchestrator_account_id ||
+        !local.condition_create_orchestration_account_resources ||
         local.condition_cloudscanner_use_arn ||
         !local.condition_cloudscanner_secret_value_provided ||
         local.condition_cloudscanner_client_id_provided
@@ -648,8 +646,7 @@ resource "null_resource" "validate_cloudscanner_auth" {
     # If NOT using ARN → client_secret must exist when client_id exists
     precondition {
       condition = (
-        (local.condition_is_saas_mode && !local.condition_create_orchestration_account_resources) ||
-        !local.condition_has_orchestrator_account_id ||
+        !local.condition_create_orchestration_account_resources ||
         local.condition_cloudscanner_use_arn ||
         !local.condition_cloudscanner_client_id_provided ||
         local.condition_cloudscanner_secret_value_provided
@@ -660,8 +657,7 @@ resource "null_resource" "validate_cloudscanner_auth" {
     # Cannot provide both ARN and inline
     precondition {
       condition = (
-        (local.condition_is_saas_mode && !local.condition_create_orchestration_account_resources) ||
-        !local.condition_has_orchestrator_account_id ||
+        !local.condition_create_orchestration_account_resources ||
         !local.condition_cloudscanner_invalid_both_provided
       )
       error_message = "CloudScanner auth: provide either a secret ARN OR client_id/client_secret, not both."
@@ -670,8 +666,7 @@ resource "null_resource" "validate_cloudscanner_auth" {
     # Prevent partial inline ONLY when not using ARN
     precondition {
       condition = (
-        (local.condition_is_saas_mode && !local.condition_create_orchestration_account_resources) ||
-        !local.condition_has_orchestrator_account_id ||
+        !local.condition_create_orchestration_account_resources ||
         local.condition_cloudscanner_use_arn ||
         !local.condition_cloudscanner_partial_inline
       )
