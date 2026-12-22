@@ -158,8 +158,8 @@ variable "cloudscanner_secret_arn" {
   default     = null
 
   validation {
-    # wildcard following '^arn:' accounts for use of AWS partitions
-    condition     = can(regex("^arn:.+:secretsmanager:[a-z]{2}-[a-z]+-\\d:[0-9]{12}:secret:[a-zA-Z0-9_./-]+-[a-zA-Z0-9]+$", var.cloudscanner_secret_arn)) || var.cloudscanner_secret_arn == null
+    # any partition; without the random suffix when the root module turned a secret name into the ARN
+    condition     = can(regex("^arn:[a-z-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[a-zA-Z0-9/_+=.@-]+$", var.cloudscanner_secret_arn)) || var.cloudscanner_secret_arn == null
     error_message = "The CloudScanner secret ARN must be a valid AWS Secrets Manager ARN."
   }
 }

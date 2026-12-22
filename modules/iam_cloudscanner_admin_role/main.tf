@@ -296,11 +296,17 @@ resource "aws_iam_role_policy" "cloudscanner_administration_role_cloudscannersec
         Condition = {
           # An ARN-like condition, as the secret is either the one provided (its full ARN) or the one created by the
           # onboarding (its ARN without the random suffix, which can change when the secret is updated).
-          ArnLike = { "secretsmanager:SecretId" = var.create_cloudscanner_secret ? "arn:${data.aws_partition.current.partition}:secretsmanager:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:secret:${var.credentials_secret_name_prefix}/cloudscanner-credentials-${var.role_name_suffix}*" : var.cloudscanner_secret_arn }
+          ArnLike = {
+            "secretsmanager:SecretId" = ["arn:${data.aws_partition.current.partition}:secretsmanager:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:secret:${var.credentials_secret_name_prefix}/cloudscanner-credentials-${var.role_name_suffix}*", [
+              var.cloudscanner_secret_arn,
+              join("", [
+                var.cloudscanner_secret_arn,
+                "-??????"
+              ])
+            ]][var.create_cloudscanner_secret ? 0 : 1]
+          }
         }
       },
-      # Harness Artifact Registry credentials live in a customer-created secret; the tag is
-      # the customer's grant and kill switch, so no list permission and no name coupling.
       {
         Sid    = "ReadTaggedArtifactRegistrySecrets"
         Effect = "Allow"

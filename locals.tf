@@ -89,8 +89,13 @@ locals {
     var.upwind_cloudscanner_auth_secret_arn == null
   ])
 
-  # The secret ARN supplied by the caller, empty when none was given.
-  given_cloudscanner_secret_arn = var.upwind_cloudscanner_auth_secret_arn != null ? var.upwind_cloudscanner_auth_secret_arn : ""
+  # The secret given by the caller as an ARN, empty when none was given: a name is the secret in this account and
+  # region (an ARN without the random suffix), as the templates' GivenSecretARN
+  given_cloudscanner_secret_arn = (
+    var.upwind_cloudscanner_auth_secret_arn == null ? "" :
+    can(regex("^arn:", var.upwind_cloudscanner_auth_secret_arn)) ? var.upwind_cloudscanner_auth_secret_arn :
+    "arn:${data.aws_partition.current.partition}:secretsmanager:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:secret:${var.upwind_cloudscanner_auth_secret_arn}"
+  )
 
   # ---------------------------------------------
   # CloudScanner auth secret resolution logic
