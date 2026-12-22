@@ -4,5 +4,5 @@ data "aws_caller_identity" "current" {}
 
 locals {
   # The upwind_version is stamped by scripts/inject-version.sh as part of the release process.
-  upwind_version = "TF-5.0.1"
+  upwind_version = "TF-5.0.2"
 }

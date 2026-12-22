@@ -1,3 +1,3 @@
 locals {
-  upwind_version = "TF-5.0.1"
+  upwind_version = "TF-5.0.2"
 }
