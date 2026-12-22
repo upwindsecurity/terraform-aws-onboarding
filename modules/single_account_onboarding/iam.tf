@@ -40,7 +40,13 @@ resource "aws_iam_role_policy" "lambda_execution_policy" {
         Effect = "Allow"
         Action = ["secretsmanager:GetSecretValue"]
         # the given secret, else the one created for the Lambda
-        Resource = (var.upwind_client_credentials_secret_arn != null) ? var.upwind_client_credentials_secret_arn : one(aws_secretsmanager_secret.onboarding[*].id)
+        Resource = [[
+          var.upwind_client_credentials_secret_arn,
+          join("", [
+            var.upwind_client_credentials_secret_arn,
+            "-??????"
+          ])
+        ], one(aws_secretsmanager_secret.onboarding[*].id)][(var.upwind_client_credentials_secret_arn != null) ? 0 : 1]
       },
       {
         Sid      = "GetCallerIdentity"
@@ -56,12 +62,6 @@ resource "aws_iam_role_policy" "lambda_execution_policy" {
           "logs:PutLogEvents"
         ]
         Resource = ["${aws_cloudwatch_log_group.single_account_onboarding.arn}:*"]
-      },
-      {
-        Sid      = "DeleteSelf"
-        Effect   = "Allow"
-        Action   = ["lambda:DeleteFunction"]
-        Resource = ["arn:${data.aws_partition.current.partition}:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:${(var.role_name_suffix != "") ? "upwind-single-account-onboarding-${var.role_name_suffix}" : "upwind-single-account-onboarding"}"]
       }
     ]
   })
