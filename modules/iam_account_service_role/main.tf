@@ -117,7 +117,8 @@ resource "aws_iam_role_policy" "account_service_view_access_policy" {
           "bedrock:Get*",
           "bedrock:List*",
           "bedrock-agentcore:Get*",
-          "bedrock-agentcore:List*"
+          "bedrock-agentcore:List*",
+          "agent-registry:GetRegistryRecord"
         ]
         Resource = "*"
       },
